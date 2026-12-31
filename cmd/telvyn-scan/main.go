@@ -157,7 +157,7 @@ func runSCA(args []string, stdout, stderr io.Writer) int {
 		return exitConfig
 	}
 	components := found.Components
-	if warning := skippedWarning(found.Skipped); warning != "" {
+	if warning := skippedWarning(found.Skipped, c.dryRun); warning != "" {
 		fmt.Fprintln(stderr, warning)
 	}
 	if len(components) == 0 {

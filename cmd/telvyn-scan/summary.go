@@ -47,15 +47,15 @@ const maxSkippedListed = 10
 
 // skippedWarning avisa das dependências declaradas que ficaram fora da análise por não terem versão fixa: sem isso o relatório
 // parece completo quando não é. Vazio quando nada foi ignorado.
-func skippedWarning(skipped []scan.Skipped) string {
+func skippedWarning(skipped []scan.Skipped, listAll bool) string {
 	if len(skipped) == 0 {
 		return ""
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "aviso: %d dependências ignoradas por não terem versão fixa (não foram avaliadas):", len(skipped))
 	for i, s := range skipped {
-		if i == maxSkippedListed {
-			fmt.Fprintf(&b, "\n  … e mais %d (rode com --dry-run para ver o resumo local)", len(skipped)-maxSkippedListed)
+		if i == maxSkippedListed && !listAll {
+			fmt.Fprintf(&b, "\n  … e mais %d (a lista completa sai com --dry-run)", len(skipped)-maxSkippedListed)
 			break
 		}
 		spec := s.Spec

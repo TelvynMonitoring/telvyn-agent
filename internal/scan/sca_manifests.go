@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"encoding/xml"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -383,8 +384,12 @@ var gradleAnyCoord = regexp.MustCompile(`["']([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+)
 // foi consultado, não que entrou no build, então ficam de fora; de cada módulo vale só a maior versão (a que o Go escolhe),
 // e quem já está no go.mod sibling usa a versão de lá.
 func parseGoSum(path string) []string {
+	goMod := filepath.Join(filepath.Dir(path), "go.mod")
+	if goDirectiveAtLeast117(goMod) {
+		return nil // desde o Go 1.17 o go.mod lista todo módulo que entra no build; o que só está no go.sum não é compilado
+	}
 	known := map[string]bool{}
-	for _, purl := range parseGoMod(filepath.Join(filepath.Dir(path), "go.mod")) {
+	for _, purl := range parseGoMod(goMod) {
 		known[strings.TrimPrefix(purl[:strings.LastIndex(purl, "@")], "pkg:golang/")] = true
 	}
 	file, err := os.Open(path)
@@ -409,6 +414,28 @@ func parseGoSum(path string) []string {
 		out = append(out, "pkg:golang/"+module+"@"+version)
 	}
 	return out
+}
+
+// goDirectiveAtLeast117 diz se o go.mod declara "go 1.17" ou mais novo (poda do grafo de módulos).
+func goDirectiveAtLeast117(goMod string) bool {
+	raw, err := os.ReadFile(goMod)
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && fields[0] == "go" {
+			parts := strings.SplitN(fields[1], ".", 3)
+			if len(parts) < 2 {
+				return false
+			}
+			major, minor := 0, 0
+			fmt.Sscanf(parts[0], "%d", &major)
+			fmt.Sscanf(parts[1], "%d", &minor)
+			return major > 1 || (major == 1 && minor >= 17)
+		}
+	}
+	return false
 }
 
 // goVersionLess compara versões semver do Go só pelo necessário: números do núcleo e, empatando, a final vence a pré-release.
@@ -437,7 +464,10 @@ func goVersionLess(a, b string) bool {
 			return na[i] < nb[i]
 		}
 	}
-	return preA && !preB
+	if preA != preB {
+		return preA && !preB
+	}
+	return a < b // mesma base (por exemplo duas pseudo-versões): o carimbo de data no texto decide
 }
 
 var mixHexLine = regexp.MustCompile(`\{:hex,\s*:([A-Za-z0-9_]+),\s*"([^"]+)"`)

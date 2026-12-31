@@ -75,10 +75,10 @@ func TestAtOrAboveListsOnlyWhatReachedTheThreshold(t *testing.T) {
 }
 
 func TestSkippedWarning(t *testing.T) {
-	if skippedWarning(nil) != "" {
+	if skippedWarning(nil, false) != "" {
 		t.Fatal("sem ignoradas não avisa")
 	}
-	few := skippedWarning([]scan.Skipped{{File: "package.json", Name: "a", Spec: "^1.0", Reason: "versão não fixa (faixa ou tag)"}})
+	few := skippedWarning([]scan.Skipped{{File: "package.json", Name: "a", Spec: "^1.0", Reason: "versão não fixa (faixa ou tag)"}}, false)
 	for _, want := range []string{"1 dependências ignoradas", "package.json: a ^1.0 — versão não fixa"} {
 		if !strings.Contains(few, want) {
 			t.Fatalf("faltou %q em %q", want, few)
@@ -88,9 +88,20 @@ func TestSkippedWarning(t *testing.T) {
 	for i := 0; i < 13; i++ {
 		many = append(many, scan.Skipped{File: "f", Name: fmt.Sprintf("p%d", i), Reason: "x"})
 	}
-	text := skippedWarning(many)
+	text := skippedWarning(many, false)
 	if !strings.Contains(text, "13 dependências ignoradas") || !strings.Contains(text, "e mais 3") || strings.Contains(text, "p10") {
 		t.Fatalf("lista deve ter 10 nomes e o total: %q", text)
+	}
+}
+
+func TestSkippedWarningDryRunListsEverything(t *testing.T) {
+	var many []scan.Skipped
+	for i := 0; i < 13; i++ {
+		many = append(many, scan.Skipped{File: "f", Name: fmt.Sprintf("p%d", i), Reason: "x"})
+	}
+	text := skippedWarning(many, true)
+	if !strings.Contains(text, "p12") || strings.Contains(text, "e mais") {
+		t.Fatalf("--dry-run lista tudo: %q", text)
 	}
 }
 

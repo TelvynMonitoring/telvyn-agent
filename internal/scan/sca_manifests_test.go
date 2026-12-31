@@ -175,6 +175,15 @@ golang.org/x/text v0.3.0 h1:q=
 		{"go.sum só acrescenta o que o go.mod não traz", map[string]string{"go.mod": "module m\n\nrequire github.com/a/b v1.2.0\n", "go.sum": "github.com/a/b v1.0.0 h1:x=\ngithub.com/e/f v2.0.0+incompatible h1:y=\n"},
 			[]string{"pkg:golang/github.com/a/b@v1.2.0", "pkg:golang/github.com/e/f@v2.0.0"}},
 
+		{"go.sum ao lado de go.mod com go 1.17 ou mais é ignorado: só o go.mod diz o que entra no build", map[string]string{"go.mod": "module m\n\ngo 1.21\n\nrequire github.com/a/b v1.2.0\n", "go.sum": "github.com/a/b v1.2.0 h1:x=\ngithub.com/so/nosum v1.0.0 h1:y=\n"},
+			[]string{"pkg:golang/github.com/a/b@v1.2.0"}},
+
+		{"go.sum ao lado de go.mod antigo (go 1.16) ainda completa", map[string]string{"go.mod": "module m\n\ngo 1.16\n\nrequire github.com/a/b v1.2.0\n", "go.sum": "github.com/so/nosum v1.0.0 h1:y=\n"},
+			[]string{"pkg:golang/github.com/a/b@v1.2.0", "pkg:golang/github.com/so/nosum@v1.0.0"}},
+
+		{"go.sum: de duas pseudo-versões vale a mais nova", map[string]string{"go.sum": "golang.org/x/crypto v0.0.0-20190308221718-c2843e01d9a2 h1:a=\ngolang.org/x/crypto v0.0.0-20200622213623-75b288015ac9 h1:b=\ngolang.org/x/crypto v0.0.0-20190308221718-c2843e01d9a2 h1:a=\n"},
+			[]string{"pkg:golang/golang.org/x/crypto@v0.0.0-20200622213623-75b288015ac9"}},
+
 		{"mix.lock: nome vem do átomo e git fica de fora", map[string]string{"mix.lock": `%{
   "plug": {:hex, :plug, "1.14.2", "abc", [:mix], [{:mime, "~> 1.0", [hex: :mime, repo: "hexpm", optional: false]}], "hexpm", "def"},
   "phoenix_html": {:hex, :phoenix_html, "3.3.1", "abc", [:mix], [], "hexpm", "def"},
