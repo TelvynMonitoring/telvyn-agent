@@ -190,6 +190,12 @@ func runSCA(args []string, stdout, stderr io.Writer) int {
 	if warning := pendingWarning(resp.AdvisoriesPending); warning != "" {
 		fmt.Fprintln(stderr, warning)
 	}
+	explicitFailOn := false
+	fs.Visit(func(f *flag.Flag) { explicitFailOn = explicitFailOn || f.Name == "fail-on" })
+	failOn, origin := resolveFailOn(explicitFailOn, failOn, resp.Gate)
+	if origin != "" && failOn != "none" {
+		fmt.Fprintf(stdout, "Telvyn: gate ligado em %s (%s)\n", failOn, origin)
+	}
 	blocked, problem := scaGate(resp, failOn)
 	if problem != "" {
 		fmt.Fprintln(stderr, problem)

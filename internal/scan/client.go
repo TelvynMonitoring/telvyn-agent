@@ -117,6 +117,14 @@ type SCAResponse struct {
 	Duplicate      bool           `json:"duplicate"`
 	// AdvisoriesPending: pacotes inéditos cujos avisos o servidor não conseguiu baixar a tempo; as falhas deles só aparecem no próximo scan.
 	AdvisoriesPending int `json:"advisories_pending"`
+	// Gate é a política do Telvyn para este repositório; nulo quando nenhuma foi definida (ou o servidor é antigo).
+	Gate *GateInfo `json:"gate"`
+}
+
+// GateInfo é a severidade que o Telvyn define para barrar o build deste repositório e de onde ela veio ("repo" ou "company").
+type GateInfo struct {
+	FailOn string `json:"fail_on"`
+	Source string `json:"source"`
 }
 
 func (c *Client) PostSCA(ctx context.Context, req SCARequest) (SCAResponse, error) {

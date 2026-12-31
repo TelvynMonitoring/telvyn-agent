@@ -75,6 +75,21 @@ func pendingWarning(pending int) string {
 	return fmt.Sprintf("aviso: %d pacotes ainda sem avisos de segurança no Telvyn; rode de novo em alguns minutos para incluí-los", pending)
 }
 
+// resolveFailOn decide a severidade do gate: a opção --fail-on, quando foi passada (inclusive "none", que desliga), vale mais que a
+// política do Telvyn; sem ela vale a política do repositório, depois a da empresa. Devolve também de onde veio, para dizer ao usuário.
+func resolveFailOn(explicit bool, flagValue string, gate *scan.GateInfo) (failOn, origin string) {
+	if explicit {
+		return flagValue, "--fail-on"
+	}
+	if gate == nil || !scan.ValidFailOn(gate.FailOn) {
+		return "none", ""
+	}
+	if gate.Source == "repo" {
+		return gate.FailOn, "política do repositório"
+	}
+	return gate.FailOn, "política da empresa"
+}
+
 // atOrAbove deixa só as faixas que alcançam o --fail-on, para a mensagem do gate listar o que de fato barrou o build.
 func atOrAbove(counts map[string]int, failOn string) map[string]int {
 	threshold := scan.Severity(strings.ToLower(strings.TrimSpace(failOn))).Rank()

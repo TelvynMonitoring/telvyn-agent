@@ -110,3 +110,31 @@ func TestPendingWarning(t *testing.T) {
 		t.Fatal("aviso só quando há pendência")
 	}
 }
+
+func TestResolveFailOn(t *testing.T) {
+	repoGate := &scan.GateInfo{FailOn: "high", Source: "repo"}
+	companyGate := &scan.GateInfo{FailOn: "critical", Source: "company"}
+	cases := []struct {
+		name       string
+		explicit   bool
+		flag       string
+		gate       *scan.GateInfo
+		wantFailOn string
+		wantOrigin string
+	}{
+		{"a opção do comando manda mesmo com política", true, "low", repoGate, "low", "--fail-on"},
+		{"--fail-on none explícito desliga o gate", true, "none", repoGate, "none", "--fail-on"},
+		{"sem opção vale a política do repositório", false, "none", repoGate, "high", "política do repositório"},
+		{"sem opção vale a política da empresa", false, "none", companyGate, "critical", "política da empresa"},
+		{"sem opção e sem política não barra", false, "none", nil, "none", ""},
+		{"política com valor desconhecido é ignorada", false, "none", &scan.GateInfo{FailOn: "urgent", Source: "repo"}, "none", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			failOn, origin := resolveFailOn(tc.explicit, tc.flag, tc.gate)
+			if failOn != tc.wantFailOn || origin != tc.wantOrigin {
+				t.Fatalf("got (%q, %q), want (%q, %q)", failOn, origin, tc.wantFailOn, tc.wantOrigin)
+			}
+		})
+	}
+}

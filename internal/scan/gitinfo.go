@@ -19,12 +19,16 @@ func NormalizeRepo(raw string) string {
 	if strings.HasPrefix(value, "git@") && strings.Contains(value, ":") {
 		value = "https://" + strings.Replace(strings.TrimPrefix(value, "git@"), ":", "/", 1)
 	}
-	if strings.HasPrefix(value, "ssh://") {
+	viaSSH := strings.HasPrefix(value, "ssh://")
+	if viaSSH {
 		value = "https://" + strings.TrimPrefix(strings.TrimPrefix(value, "ssh://"), "git@")
 	}
 	u, err := url.Parse(value)
 	if err != nil || u.Host == "" {
 		return ""
+	}
+	if viaSSH {
+		u.Host = u.Hostname() // a porta de um endereço ssh é a do SSH, não a do site
 	}
 	u.User = nil
 	u.RawQuery, u.Fragment = "", ""
@@ -52,6 +56,8 @@ func DetectContext(dir string, override Context) Context {
 			out.Repo = NormalizeRepo(server + "/" + os.Getenv("GITHUB_REPOSITORY"))
 		case os.Getenv("CI_PROJECT_URL") != "":
 			out.Repo = NormalizeRepo(os.Getenv("CI_PROJECT_URL"))
+		case os.Getenv("CI_SERVER_URL") != "" && os.Getenv("CI_PROJECT_PATH") != "":
+			out.Repo = NormalizeRepo(strings.TrimSuffix(os.Getenv("CI_SERVER_URL"), "/") + "/" + os.Getenv("CI_PROJECT_PATH"))
 		default:
 			out.Repo = NormalizeRepo(git(dir, "config", "--get", "remote.origin.url"))
 		}
