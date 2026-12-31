@@ -5,7 +5,7 @@ import "sort"
 // ToolName e ToolVersion aparecem no SARIF e no cadastro do achado no Telvyn.
 const (
 	ToolName    = "telvyn-scan"
-	ToolVersion = "0.1.0"
+	ToolVersion = "0.1.1"
 )
 
 // SARIF monta um documento 2.1.0 REDUZIDO: regra, local e hash do trecho. Não inclui region.snippet, contextRegion nem o
