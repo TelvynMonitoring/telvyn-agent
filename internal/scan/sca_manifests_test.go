@@ -158,3 +158,57 @@ func TestComponentsIgnoresBrokenManifests(t *testing.T) {
 		t.Fatalf("manifesto quebrado não deveria gerar componente: %v", got)
 	}
 }
+
+func TestComponentsReadsGoSumMixPubAndSwift(t *testing.T) {
+	cases := []struct {
+		name  string
+		files map[string]string
+		want  []string
+	}{
+		{"go.sum sem go.mod: só hash completo, e só a maior versão de cada módulo", map[string]string{"go.sum": `github.com/a/b v1.0.0 h1:x=
+github.com/a/b v1.0.0/go.mod h1:y=
+github.com/a/b v1.2.0 h1:z=
+github.com/c/d v0.1.0/go.mod h1:w=
+golang.org/x/text v0.3.0 h1:q=
+`}, []string{"pkg:golang/github.com/a/b@v1.2.0", "pkg:golang/golang.org/x/text@v0.3.0"}},
+
+		{"go.sum só acrescenta o que o go.mod não traz", map[string]string{"go.mod": "module m\n\nrequire github.com/a/b v1.2.0\n", "go.sum": "github.com/a/b v1.0.0 h1:x=\ngithub.com/e/f v2.0.0+incompatible h1:y=\n"},
+			[]string{"pkg:golang/github.com/a/b@v1.2.0", "pkg:golang/github.com/e/f@v2.0.0"}},
+
+		{"mix.lock: nome vem do átomo e git fica de fora", map[string]string{"mix.lock": `%{
+  "plug": {:hex, :plug, "1.14.2", "abc", [:mix], [{:mime, "~> 1.0", [hex: :mime, repo: "hexpm", optional: false]}], "hexpm", "def"},
+  "phoenix_html": {:hex, :phoenix_html, "3.3.1", "abc", [:mix], [], "hexpm", "def"},
+  "meu": {:git, "https://github.com/x/y.git", "abc", []},
+}
+`}, []string{"pkg:hex/phoenix_html@3.3.1", "pkg:hex/plug@1.14.2"}},
+
+		{"pubspec.lock: só hosted", map[string]string{"pubspec.lock": `packages:
+  http:
+    dependency: "direct main"
+    description:
+      name: http
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.12.0"
+  local:
+    dependency: "direct main"
+    description:
+      path: "../local"
+    source: path
+    version: "1.0.0"
+sdks:
+  dart: ">=2.12.0 <3.0.0"
+`}, []string{"pkg:pub/http@0.12.0"}},
+
+		{"Package.resolved v1 e v2", map[string]string{"a/Package.resolved": `{"object":{"pins":[{"package":"swift-nio","repositoryURL":"https://github.com/apple/swift-nio.git","state":{"branch":null,"revision":"r","version":"2.20.0"}}]},"version":1}`,
+			"b/Package.resolved": `{"pins":[{"identity":"vapor","kind":"remoteSourceControl","location":"git@github.com:vapor/vapor.git","state":{"revision":"r","version":"4.0.0"}},{"identity":"x","location":"https://github.com/o/x.git","state":{"branch":"main","revision":"r"}}],"version":2}`},
+			[]string{"pkg:swift/github.com/apple/swift-nio@2.20.0", "pkg:swift/github.com/vapor/vapor@4.0.0"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := purlsOf(t, tc.files); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("got %v\nwant %v", got, tc.want)
+			}
+		})
+	}
+}

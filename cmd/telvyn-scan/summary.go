@@ -42,6 +42,39 @@ func scaSummary(resp scan.SCAResponse) string {
 		resp.Findings, resp.New, resp.Fixed, resp.Reopened)
 }
 
+// maxSkippedListed limita quantas dependências ignoradas o aviso nomeia; o total sempre aparece.
+const maxSkippedListed = 10
+
+// skippedWarning avisa das dependências declaradas que ficaram fora da análise por não terem versão fixa: sem isso o relatório
+// parece completo quando não é. Vazio quando nada foi ignorado.
+func skippedWarning(skipped []scan.Skipped) string {
+	if len(skipped) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "aviso: %d dependências ignoradas por não terem versão fixa (não foram avaliadas):", len(skipped))
+	for i, s := range skipped {
+		if i == maxSkippedListed {
+			fmt.Fprintf(&b, "\n  … e mais %d (rode com --dry-run para ver o resumo local)", len(skipped)-maxSkippedListed)
+			break
+		}
+		spec := s.Spec
+		if spec != "" {
+			spec = " " + spec
+		}
+		fmt.Fprintf(&b, "\n  %s: %s%s — %s", s.File, s.Name, spec, s.Reason)
+	}
+	return b.String()
+}
+
+// pendingWarning avisa que o servidor não terminou de baixar os avisos de alguns pacotes novos.
+func pendingWarning(pending int) string {
+	if pending <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("aviso: %d pacotes ainda sem avisos de segurança no Telvyn; rode de novo em alguns minutos para incluí-los", pending)
+}
+
 // atOrAbove deixa só as faixas que alcançam o --fail-on, para a mensagem do gate listar o que de fato barrou o build.
 func atOrAbove(counts map[string]int, failOn string) map[string]int {
 	threshold := scan.Severity(strings.ToLower(strings.TrimSpace(failOn))).Rank()

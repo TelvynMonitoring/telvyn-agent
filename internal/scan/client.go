@@ -100,6 +100,7 @@ type SCARequest struct {
 	ScanID     string      `json:"scan_id"`
 	Complete   bool        `json:"complete"`
 	Service    string      `json:"service,omitempty"`
+	Commit     string      `json:"commit,omitempty"`
 	Components []Component `json:"components"`
 }
 
@@ -114,6 +115,8 @@ type SCAResponse struct {
 	NewBySeverity  map[string]int `json:"new_by_severity"`
 	OpenBySeverity map[string]int `json:"open_by_severity"`
 	Duplicate      bool           `json:"duplicate"`
+	// AdvisoriesPending: pacotes inéditos cujos avisos o servidor não conseguiu baixar a tempo; as falhas deles só aparecem no próximo scan.
+	AdvisoriesPending int `json:"advisories_pending"`
 }
 
 func (c *Client) PostSCA(ctx context.Context, req SCARequest) (SCAResponse, error) {

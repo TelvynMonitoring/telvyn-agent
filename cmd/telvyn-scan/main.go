@@ -151,10 +151,14 @@ func runSCA(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "--fail-on aceita none, low, medium, high ou critical")
 		return exitConfig
 	}
-	components, err := scan.Components(c.path)
+	found, err := scan.ScanDependencies(c.path)
 	if err != nil {
 		fmt.Fprintf(stderr, "falha ao varrer %s: %v\n", c.path, err)
 		return exitConfig
+	}
+	components := found.Components
+	if warning := skippedWarning(found.Skipped); warning != "" {
+		fmt.Fprintln(stderr, warning)
 	}
 	if len(components) == 0 {
 		fmt.Fprintln(stderr, "nenhuma dependência com versão fixa encontrada (veja os arquivos suportados na documentação do telvyn-scan)")
@@ -176,13 +180,16 @@ func runSCA(args []string, stdout, stderr io.Writer) int {
 	reqCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	resp, err := client.PostSCA(reqCtx, scan.SCARequest{
-		Repo: ctx.Repo, ScanID: c.scanID, Complete: !c.partial, Service: service, Components: components,
+		Repo: ctx.Repo, ScanID: c.scanID, Complete: !c.partial, Service: service, Commit: ctx.Commit, Components: components,
 	})
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitConfig
 	}
 	fmt.Fprintln(stdout, scaSummary(resp))
+	if warning := pendingWarning(resp.AdvisoriesPending); warning != "" {
+		fmt.Fprintln(stderr, warning)
+	}
 	blocked, problem := scaGate(resp, failOn)
 	if problem != "" {
 		fmt.Fprintln(stderr, problem)

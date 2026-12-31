@@ -117,7 +117,7 @@ func parsePnpmLock(path string) []string {
 }
 
 // parsePackageJSON só vale quando não há lockfile na pasta: sem ele, só as versões escritas exatas são conhecidas.
-func parsePackageJSON(path string) []string {
+func parsePackageJSON(path string, sk *skipper) []string {
 	dir := filepath.Dir(path)
 	for _, lockfile := range npmLockfiles {
 		if _, err := os.Stat(filepath.Join(dir, lockfile)); err == nil {
@@ -140,6 +140,8 @@ func parsePackageJSON(path string) []string {
 		for name, version := range group {
 			if exactVersion.MatchString(version) {
 				out = append(out, npmPurl(name, strings.TrimPrefix(version, "v")))
+			} else {
+				sk.add(path, name, version, classifySpec(version))
 			}
 		}
 	}
@@ -207,17 +209,23 @@ func parsePoetryLock(path string) []string {
 }
 
 // parseCargoLock ignora o que não vem do registry (o próprio crate, dependências por caminho ou git): o OSV não os conhece.
-func parseCargoLock(path string) []string {
+func parseCargoLock(path string, sk *skipper) []string {
 	var out []string
 	for _, block := range tomlPackages(path) {
-		if block["name"] != "" && block["version"] != "" && strings.HasPrefix(block["source"], "registry+") {
+		source := block["source"]
+		if block["name"] == "" || block["version"] == "" || source == "" {
+			continue // o próprio crate e as dependências por caminho não têm source
+		}
+		if strings.HasPrefix(source, "registry+") || strings.HasPrefix(source, "sparse+") {
 			out = append(out, "pkg:cargo/"+block["name"]+"@"+block["version"])
+		} else {
+			sk.add(path, block["name"], block["version"], reasonOrigin)
 		}
 	}
 	return out
 }
 
-func parseComposerLock(path string) []string {
+func parseComposerLock(path string, sk *skipper) []string {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil
@@ -233,15 +241,20 @@ func parseComposerLock(path string) []string {
 	var out []string
 	for _, p := range append(lock.Packages, lock.PackagesDev...) {
 		version := strings.TrimPrefix(p.Version, "v")
-		if strings.Contains(p.Name, "/") && exactVersion.MatchString(version) {
+		if !strings.Contains(p.Name, "/") {
+			continue
+		}
+		if exactVersion.MatchString(version) {
 			out = append(out, "pkg:composer/"+p.Name+"@"+version)
+		} else {
+			sk.add(path, p.Name, p.Version, reasonRange)
 		}
 	}
 	return out
 }
 
 // parseGemfileLock lê só as specs da seção GEM (4 espaços de recuo); as linhas com mais recuo são faixas de dependência.
-func parseGemfileLock(path string) []string {
+func parseGemfileLock(path string, sk *skipper) []string {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil
@@ -249,6 +262,7 @@ func parseGemfileLock(path string) []string {
 	defer file.Close()
 	var out []string
 	inSpecs := false
+	section := ""
 	scanner := bufio.NewScanner(file)
 	for scanner.Scan() {
 		line := scanner.Text()
@@ -257,9 +271,14 @@ func parseGemfileLock(path string) []string {
 			inSpecs = true
 		case line != "" && !strings.HasPrefix(line, " "):
 			inSpecs = false
+			section = strings.TrimSpace(line)
 		case inSpecs:
 			if m := gemSpecLine.FindStringSubmatch(line); m != nil {
-				out = append(out, "pkg:gem/"+m[1]+"@"+m[2])
+				if section == "GEM" {
+					out = append(out, "pkg:gem/"+m[1]+"@"+m[2])
+				} else { // GIT e PATH: não vêm do rubygems.org
+					sk.add(path, m[1], m[2], reasonOrigin)
+				}
 			}
 		}
 	}
@@ -288,7 +307,7 @@ func parseNugetLock(path string) []string {
 	return out
 }
 
-func parseCsproj(path string) []string {
+func parseCsproj(path string, sk *skipper) []string {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil
@@ -306,8 +325,14 @@ func parseCsproj(path string) []string {
 	var out []string
 	for _, ref := range project.References {
 		version := strings.TrimSpace(ref.Version + ref.VersionChild)
-		if ref.Include != "" && exactVersion.MatchString(version) {
+		switch {
+		case ref.Include == "" || version == "":
+		case exactVersion.MatchString(version):
 			out = append(out, "pkg:nuget/"+url.PathEscape(ref.Include)+"@"+version)
+		case strings.Contains(version, "$("):
+			sk.add(path, ref.Include, version, reasonVariable)
+		default:
+			sk.add(path, ref.Include, version, reasonRange)
 		}
 	}
 	return out
@@ -331,7 +356,7 @@ func parseGradleLockfile(path string) []string {
 
 // parseGradleBuild pega as coordenadas "grupo:artefato:versão" escritas com versão fixa; versão por variável ($x) ou
 // faixa (1.+) não casa e fica de fora.
-func parseGradleBuild(path string) []string {
+func parseGradleBuild(path string, sk *skipper) []string {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil
@@ -340,5 +365,162 @@ func parseGradleBuild(path string) []string {
 	for _, m := range gradleCoord.FindAllStringSubmatch(string(raw), -1) {
 		out = append(out, mavenPurl(m[1], m[2], m[3]))
 	}
+	for _, m := range gradleAnyCoord.FindAllStringSubmatch(string(raw), -1) {
+		version := m[3]
+		switch {
+		case strings.Contains(version, "$"):
+			sk.add(path, m[1]+":"+m[2], version, reasonVariable)
+		case strings.ContainsAny(version, "+[]()"), !gradleCoord.MatchString(m[0]) && version != "" && version[0] >= '0' && version[0] <= '9':
+			sk.add(path, m[1]+":"+m[2], version, reasonRange)
+		}
+	}
 	return out
+}
+
+var gradleAnyCoord = regexp.MustCompile(`["']([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+):([$\[(+0-9][^"'\s:]*)["']`)
+
+// parseGoSum cobre o que o go.mod não lista (módulos indiretos em projetos antigos). Linhas "/go.mod" só provam que o módulo
+// foi consultado, não que entrou no build, então ficam de fora; de cada módulo vale só a maior versão (a que o Go escolhe),
+// e quem já está no go.mod sibling usa a versão de lá.
+func parseGoSum(path string) []string {
+	known := map[string]bool{}
+	for _, purl := range parseGoMod(filepath.Join(filepath.Dir(path), "go.mod")) {
+		known[strings.TrimPrefix(purl[:strings.LastIndex(purl, "@")], "pkg:golang/")] = true
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer file.Close()
+	best := map[string]string{}
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		fields := strings.Fields(scanner.Text())
+		if len(fields) < 2 || strings.HasSuffix(fields[1], "/go.mod") || !strings.HasPrefix(fields[1], "v") || known[fields[0]] {
+			continue
+		}
+		version := strings.TrimSuffix(fields[1], "+incompatible")
+		if current, ok := best[fields[0]]; !ok || goVersionLess(current, version) {
+			best[fields[0]] = version
+		}
+	}
+	var out []string
+	for module, version := range best {
+		out = append(out, "pkg:golang/"+module+"@"+version)
+	}
+	return out
+}
+
+// goVersionLess compara versões semver do Go só pelo necessário: números do núcleo e, empatando, a final vence a pré-release.
+func goVersionLess(a, b string) bool {
+	core := func(v string) ([]int, bool) {
+		v = strings.TrimPrefix(v, "v")
+		pre := false
+		if i := strings.IndexAny(v, "-+"); i >= 0 {
+			pre = v[i] == '-'
+			v = v[:i]
+		}
+		var nums []int
+		for _, part := range strings.Split(v, ".") {
+			n := 0
+			for _, r := range part {
+				n = n*10 + int(r-'0')
+			}
+			nums = append(nums, n)
+		}
+		return nums, pre
+	}
+	na, preA := core(a)
+	nb, preB := core(b)
+	for i := 0; i < len(na) && i < len(nb); i++ {
+		if na[i] != nb[i] {
+			return na[i] < nb[i]
+		}
+	}
+	return preA && !preB
+}
+
+var mixHexLine = regexp.MustCompile(`\{:hex,\s*:([A-Za-z0-9_]+),\s*"([^"]+)"`)
+
+// parseMixLock lê só os pacotes do Hex; o nome vem do átomo (a chave do mapa pode ser outro nome) e dependências git ficam de fora.
+func parseMixLock(path string) []string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, m := range mixHexLine.FindAllStringSubmatch(string(raw), -1) {
+		out = append(out, "pkg:hex/"+m[1]+"@"+m[2])
+	}
+	return out
+}
+
+func parsePubspecLock(path string) []string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var lock struct {
+		Packages map[string]struct {
+			Source  string `yaml:"source"`
+			Version string `yaml:"version"`
+		} `yaml:"packages"`
+	}
+	if yaml.Unmarshal(raw, &lock) != nil {
+		return nil
+	}
+	var out []string
+	for name, pkg := range lock.Packages {
+		if pkg.Source == "hosted" && pkg.Version != "" {
+			out = append(out, "pkg:pub/"+name+"@"+pkg.Version)
+		}
+	}
+	return out
+}
+
+// parseSwiftResolved lê o Package.resolved nas versões 1 (object.pins/repositoryURL) e 2/3 (pins/location). Pins presos a
+// branch ou commit não têm versão e ficam de fora.
+func parseSwiftResolved(path string) []string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	type pin struct {
+		RepositoryURL string `json:"repositoryURL"`
+		Location      string `json:"location"`
+		State         struct {
+			Version string `json:"version"`
+		} `json:"state"`
+	}
+	var file struct {
+		Pins   []pin `json:"pins"`
+		Object struct {
+			Pins []pin `json:"pins"`
+		} `json:"object"`
+	}
+	if json.Unmarshal(raw, &file) != nil {
+		return nil
+	}
+	var out []string
+	for _, p := range append(file.Pins, file.Object.Pins...) {
+		location := p.Location
+		if location == "" {
+			location = p.RepositoryURL
+		}
+		if name := swiftName(location); name != "" && p.State.Version != "" {
+			out = append(out, "pkg:swift/"+name+"@"+p.State.Version)
+		}
+	}
+	return out
+}
+
+// swiftName reduz o endereço do repositório ao nome que o OSV usa: sem esquema, sem usuário@ e sem .git.
+func swiftName(location string) string {
+	name := strings.TrimSpace(location)
+	if i := strings.Index(name, "://"); i >= 0 {
+		name = name[i+3:]
+	}
+	name = strings.TrimPrefix(name, "git@")
+	name = strings.Replace(name, ":", "/", 1)
+	return strings.TrimSuffix(name, ".git")
 }

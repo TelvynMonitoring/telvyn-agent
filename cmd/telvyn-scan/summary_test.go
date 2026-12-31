@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -70,5 +71,31 @@ func TestAtOrAboveListsOnlyWhatReachedTheThreshold(t *testing.T) {
 	got := atOrAbove(map[string]int{"critical": 2, "high": 1, "medium": 5, "low": 7, "unknown": 3}, "high")
 	if len(got) != 2 || got["critical"] != 2 || got["high"] != 1 {
 		t.Fatalf("got %v", got)
+	}
+}
+
+func TestSkippedWarning(t *testing.T) {
+	if skippedWarning(nil) != "" {
+		t.Fatal("sem ignoradas não avisa")
+	}
+	few := skippedWarning([]scan.Skipped{{File: "package.json", Name: "a", Spec: "^1.0", Reason: "versão não fixa (faixa ou tag)"}})
+	for _, want := range []string{"1 dependências ignoradas", "package.json: a ^1.0 — versão não fixa"} {
+		if !strings.Contains(few, want) {
+			t.Fatalf("faltou %q em %q", want, few)
+		}
+	}
+	var many []scan.Skipped
+	for i := 0; i < 13; i++ {
+		many = append(many, scan.Skipped{File: "f", Name: fmt.Sprintf("p%d", i), Reason: "x"})
+	}
+	text := skippedWarning(many)
+	if !strings.Contains(text, "13 dependências ignoradas") || !strings.Contains(text, "e mais 3") || strings.Contains(text, "p10") {
+		t.Fatalf("lista deve ter 10 nomes e o total: %q", text)
+	}
+}
+
+func TestPendingWarning(t *testing.T) {
+	if pendingWarning(0) != "" || !strings.Contains(pendingWarning(3), "3 pacotes") {
+		t.Fatal("aviso só quando há pendência")
 	}
 }
