@@ -35,7 +35,16 @@ func NewClient(server, token string) (*Client, error) {
 	if u.Scheme != "https" && !(u.Scheme == "http" && local) {
 		return nil, fmt.Errorf("o servidor precisa usar https (http só vale para localhost)")
 	}
-	return &Client{server: u.String(), token: token, http: &http.Client{Timeout: 60 * time.Second}}, nil
+	return &Client{server: u.String(), token: token, http: noRedirectClient()}, nil
+}
+
+// noRedirectClient não segue redirecionamento: um servidor que redireciona de https para http (ou para outro endereço)
+// faria o token seguir junto. O ingest do Telvyn não redireciona, então um 3xx é tratado como erro.
+func noRedirectClient() *http.Client {
+	return &http.Client{
+		Timeout:       60 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 }
 
 // Capabilities é o que este token pode fazer agora: as capacidades do token já cruzadas com o módulo contratado.

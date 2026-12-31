@@ -187,3 +187,27 @@ func TestClientRefusesPlainHTTPAndUsesBearer(t *testing.T) {
 		t.Fatalf("módulo desligado deveria dar mensagem clara, veio: %v", err)
 	}
 }
+
+func TestClientDoesNotFollowRedirectsSoTheTokenNeverLeaves(t *testing.T) {
+	hits := 0
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/capturado", http.StatusFound)
+	}))
+	defer redirector.Close()
+
+	client, err := NewClient(redirector.URL, "iwI_segredo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Capabilities(context.Background()); err == nil {
+		t.Fatal("um redirecionamento deveria virar erro, não ser seguido")
+	}
+	if hits != 0 {
+		t.Fatalf("o destino do redirecionamento recebeu %d pedido(s): o token teria vazado", hits)
+	}
+}
