@@ -1,0 +1,59 @@
+name: release-scan
+
+# Publica o telvyn-scan (CLI de SCA e SAST) como assets de um GitHub Release DESTE repositório.
+# Tag própria (scan-vX.Y.Z), separada das versões do agent (vX.Y.Z): os workflows release e publish
+# disparam em v* e não casam com scan-v*, então uma tag não aciona a outra.
+# A versão da tag tem de bater com ToolVersion em internal/scan/sarif.go (o script confere).
+on:
+  push:
+    tags: ['scan-v*']
+
+permissions:
+  contents: write   # criar o Release e subir os assets
+
+jobs:
+  release-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+
+      - name: Resolve version
+        id: vars
+        run: |
+          tag="${GITHUB_REF#refs/tags/}"
+          version="${tag#scan-v}"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::tag '$tag' inválida (esperado scan-vX.Y.Z)"; exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # O CLI não usa proto nem CGO: só o pacote dele e o dos testes dele.
+      - name: Test
+        run: go test ./internal/scan/... ./cmd/telvyn-scan/...
+
+      - name: Build packages
+        run: scripts/release-scan.sh "${{ steps.vars.outputs.version }}"
+
+      # make_latest: false — o "Latest" do repositório continua sendo a release do agent.
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.vars.outputs.tag }}
+          name: telvyn-scan ${{ steps.vars.outputs.version }}
+          make_latest: false
+          body: |
+            CLI de SCA e SAST do Telvyn. Instalação e uso no CI: veja a documentação do módulo Segurança de aplicações.
+
+            Linux (amd64):
+            ```
+            curl -sSL https://github.com/${{ github.repository }}/releases/download/${{ steps.vars.outputs.tag }}/telvyn-scan-v${{ steps.vars.outputs.version }}-linux-amd64.tar.gz | tar -xz telvyn-scan
+            ```
+            Confira a integridade com o arquivo SHA256SUMS desta release.
+          files: |
+            dist-scan/*.tar.gz
+            dist-scan/SHA256SUMS
