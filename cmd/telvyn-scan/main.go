@@ -23,7 +23,7 @@ const (
 	usageMessage = `telvyn-scan — análise de segurança de código e dependências para o Telvyn
 
 Uso:
-  telvyn-scan sca  [--path .] [--repo URL] [--server URL] [--token T]
+  telvyn-scan sca  [--path .] [--repo URL] [--server URL] [--token T] [--fail-on high] [--dry-run]
   telvyn-scan sast [--path .] [--repo URL] [--server URL] [--token T] [--fail-on high] [--output achados.sarif] [--dry-run]
   telvyn-scan version
 
@@ -138,12 +138,17 @@ func runSAST(args []string, stdout, stderr io.Writer) int {
 
 func runSCA(args []string, stdout, stderr io.Writer) int {
 	var c common
-	var service string
+	var service, failOn string
 	fs := flag.NewFlagSet("sca", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	c.register(fs, "sca")
 	fs.StringVar(&service, "service", "", "serviço dono do repositório (cruza com as bibliotecas carregadas em produção)")
+	fs.StringVar(&failOn, "fail-on", "none", "severidade que barra o build quando há falha NOVA em dependência: none, low, medium, high ou critical")
 	if err := fs.Parse(args); err != nil {
+		return exitConfig
+	}
+	if !scan.ValidFailOn(failOn) {
+		fmt.Fprintln(stderr, "--fail-on aceita none, low, medium, high ou critical")
 		return exitConfig
 	}
 	components, err := scan.Components(c.path)
@@ -152,7 +157,7 @@ func runSCA(args []string, stdout, stderr io.Writer) int {
 		return exitConfig
 	}
 	if len(components) == 0 {
-		fmt.Fprintln(stderr, "nenhuma dependência com versão fixa encontrada (package-lock.json, go.mod, requirements.txt, pom.xml)")
+		fmt.Fprintln(stderr, "nenhuma dependência com versão fixa encontrada (veja os arquivos suportados na documentação do telvyn-scan)")
 		return exitConfig
 	}
 	fmt.Fprintf(stdout, "%d dependências encontradas\n", len(components))
@@ -177,8 +182,16 @@ func runSCA(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return exitConfig
 	}
-	fmt.Fprintf(stdout, "Telvyn: %d falhas conhecidas nas dependências (%d novas, %d corrigidas, %d reabertas)\n",
-		resp.Findings, resp.New, resp.Fixed, resp.Reopened)
+	fmt.Fprintln(stdout, scaSummary(resp))
+	blocked, problem := scaGate(resp, failOn)
+	if problem != "" {
+		fmt.Fprintln(stderr, problem)
+		return exitConfig
+	}
+	if blocked {
+		fmt.Fprintf(stderr, "build barrado: há falha nova em dependência com severidade %s ou maior (%s)\n", failOn, countsText(resp.NewBySeverity))
+		return exitGate
+	}
 	return exitOK
 }
 

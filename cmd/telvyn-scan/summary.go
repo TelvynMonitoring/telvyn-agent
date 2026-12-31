@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/telvynmonitoring/telvyn-agent/internal/scan"
 )
@@ -15,4 +16,27 @@ func sastSummary(resp scan.SASTResponse, branch string) string {
 		created = 0
 	}
 	return fmt.Sprintf("Telvyn: %d novos, %d corrigidos, %d reabertos na branch %s", created, resp.Fixed, resp.Reopened, branch)
+}
+
+// scaGate decide se o gate do SCA barra o build. Falha dependência nova (ou que voltou) na severidade do --fail-on ou acima.
+// Se o gate está ligado e o servidor não informa a severidade (versão antiga do Telvyn), não dá para decidir: devolve um
+// problema em vez de deixar o build passar achando que está protegido.
+func scaGate(resp scan.SCAResponse, failOn string) (blocked bool, problem string) {
+	if failOn == "" || strings.EqualFold(strings.TrimSpace(failOn), "none") {
+		return false, ""
+	}
+	if resp.NewBySeverity == nil {
+		return false, "o servidor não informou a severidade dos achados novos (versão antiga do Telvyn): atualize o Telvyn ou rode sem --fail-on"
+	}
+	return scan.ExceedsGate(resp.NewBySeverity, failOn), ""
+}
+
+// scaSummary monta a linha de resumo do envio de dependências. O servidor devolve tudo zerado quando o mesmo scan-id já tinha
+// sido processado; mostrar "0 falhas" nesse caso passaria a falsa impressão de que o repositório está limpo.
+func scaSummary(resp scan.SCAResponse) string {
+	if resp.Duplicate {
+		return "Telvyn: este scan-id já tinha sido enviado; nada foi reprocessado (use outro --scan-id para reenviar)"
+	}
+	return fmt.Sprintf("Telvyn: %d falhas conhecidas nas dependências (%d novas, %d corrigidas, %d reabertas)",
+		resp.Findings, resp.New, resp.Fixed, resp.Reopened)
 }
