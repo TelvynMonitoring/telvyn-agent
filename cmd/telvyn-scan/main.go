@@ -143,7 +143,7 @@ func runSCA(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	c.register(fs, "sca")
 	fs.StringVar(&service, "service", "", "serviço dono do repositório (cruza com as bibliotecas carregadas em produção)")
-	fs.StringVar(&failOn, "fail-on", "none", "severidade que barra o build quando há falha NOVA em dependência: none, low, medium, high ou critical")
+	fs.StringVar(&failOn, "fail-on", "none", "severidade que barra o build enquanto houver falha ABERTA (sem triagem) em dependência: none, low, medium, high ou critical")
 	if err := fs.Parse(args); err != nil {
 		return exitConfig
 	}
@@ -189,7 +189,7 @@ func runSCA(args []string, stdout, stderr io.Writer) int {
 		return exitConfig
 	}
 	if blocked {
-		fmt.Fprintf(stderr, "build barrado: há falha nova em dependência com severidade %s ou maior (%s)\n", failOn, countsText(resp.NewBySeverity))
+		fmt.Fprintf(stderr, "build barrado: há falha aberta em dependência com severidade %s ou maior (%s). Atualize a dependência ou faça a triagem no Telvyn\n", failOn, countsText(atOrAbove(resp.OpenBySeverity, failOn)))
 		return exitGate
 	}
 	return exitOK

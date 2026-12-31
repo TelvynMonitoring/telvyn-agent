@@ -103,16 +103,17 @@ type SCARequest struct {
 	Components []Component `json:"components"`
 }
 
-// SCAResponse: NewBySeverity é o que apareceu ou voltou neste scan por severidade (base do gate). É nil quando o servidor é
-// antigo e não informa; um mapa vazio significa "nada novo".
+// SCAResponse: NewBySeverity é o que apareceu ou voltou neste scan; OpenBySeverity é tudo o que está aberto e sem triagem no
+// repositório (base do gate). OpenBySeverity é nil quando o servidor é antigo e não informa; um mapa vazio significa "nada aberto".
 type SCAResponse struct {
-	Components    int            `json:"components"`
-	Findings      int            `json:"findings"`
-	New           int            `json:"new"`
-	Fixed         int            `json:"fixed"`
-	Reopened      int            `json:"reopened"`
-	NewBySeverity map[string]int `json:"new_by_severity"`
-	Duplicate     bool           `json:"duplicate"`
+	Components     int            `json:"components"`
+	Findings       int            `json:"findings"`
+	New            int            `json:"new"`
+	Fixed          int            `json:"fixed"`
+	Reopened       int            `json:"reopened"`
+	NewBySeverity  map[string]int `json:"new_by_severity"`
+	OpenBySeverity map[string]int `json:"open_by_severity"`
+	Duplicate      bool           `json:"duplicate"`
 }
 
 func (c *Client) PostSCA(ctx context.Context, req SCARequest) (SCAResponse, error) {

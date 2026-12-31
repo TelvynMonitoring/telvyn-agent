@@ -18,17 +18,18 @@ func sastSummary(resp scan.SASTResponse, branch string) string {
 	return fmt.Sprintf("Telvyn: %d novos, %d corrigidos, %d reabertos na branch %s", created, resp.Fixed, resp.Reopened, branch)
 }
 
-// scaGate decide se o gate do SCA barra o build. Falha dependência nova (ou que voltou) na severidade do --fail-on ou acima.
-// Se o gate está ligado e o servidor não informa a severidade (versão antiga do Telvyn), não dá para decidir: devolve um
+// scaGate decide se o gate do SCA barra o build: há falha em dependência aberta e sem triagem na severidade do --fail-on ou
+// acima, seja nova ou antiga. Reexecutar um build barrado sem corrigir nada continua barrando.
+// Se o gate está ligado e o servidor não informa o que está aberto (versão antiga do Telvyn), não dá para decidir: devolve um
 // problema em vez de deixar o build passar achando que está protegido.
 func scaGate(resp scan.SCAResponse, failOn string) (blocked bool, problem string) {
 	if failOn == "" || strings.EqualFold(strings.TrimSpace(failOn), "none") {
 		return false, ""
 	}
-	if resp.NewBySeverity == nil {
-		return false, "o servidor não informou a severidade dos achados novos (versão antiga do Telvyn): atualize o Telvyn ou rode sem --fail-on"
+	if resp.OpenBySeverity == nil {
+		return false, "o servidor não informou as falhas abertas (versão antiga do Telvyn): atualize o Telvyn ou rode sem --fail-on"
 	}
-	return scan.ExceedsGate(resp.NewBySeverity, failOn), ""
+	return scan.ExceedsGate(resp.OpenBySeverity, failOn), ""
 }
 
 // scaSummary monta a linha de resumo do envio de dependências. O servidor devolve tudo zerado quando o mesmo scan-id já tinha
@@ -39,4 +40,16 @@ func scaSummary(resp scan.SCAResponse) string {
 	}
 	return fmt.Sprintf("Telvyn: %d falhas conhecidas nas dependências (%d novas, %d corrigidas, %d reabertas)",
 		resp.Findings, resp.New, resp.Fixed, resp.Reopened)
+}
+
+// atOrAbove deixa só as faixas que alcançam o --fail-on, para a mensagem do gate listar o que de fato barrou o build.
+func atOrAbove(counts map[string]int, failOn string) map[string]int {
+	threshold := scan.Severity(strings.ToLower(strings.TrimSpace(failOn))).Rank()
+	out := map[string]int{}
+	for severity, n := range counts {
+		if n > 0 && scan.Severity(severity).Rank() >= threshold {
+			out[severity] = n
+		}
+	}
+	return out
 }
