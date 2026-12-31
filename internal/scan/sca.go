@@ -18,8 +18,9 @@ type Component struct {
 	Purl string `json:"purl"`
 }
 
-// Components lê os arquivos de dependência do repositório (package-lock.json, go.mod, requirements.txt e pom.xml) e devolve
-// os componentes sem repetição, ordenados. Só entram versões fixas: intervalos e propriedades ${...} são ignorados.
+// Components lê os arquivos de dependência do repositório (ver docs: npm, yarn, pnpm, Go, Python, Maven, Gradle, Rust, PHP,
+// Ruby e NuGet) e devolve os componentes sem repetição, ordenados. Só entram versões fixas: intervalos e propriedades
+// ${...} são ignorados.
 func Components(root string) ([]Component, error) {
 	seen := map[string]bool{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
@@ -34,14 +35,41 @@ func Components(root string) ([]Component, error) {
 		}
 		var purls []string
 		switch d.Name() {
-		case "package-lock.json":
+		case "package-lock.json", "npm-shrinkwrap.json":
 			purls = parsePackageLock(path)
 		case "go.mod":
 			purls = parseGoMod(path)
-		case "requirements.txt":
-			purls = parseRequirements(path)
 		case "pom.xml":
 			purls = parsePom(path)
+		case "yarn.lock":
+			purls = parseYarnLock(path)
+		case "pnpm-lock.yaml":
+			purls = parsePnpmLock(path)
+		case "package.json":
+			purls = parsePackageJSON(path)
+		case "Pipfile.lock":
+			purls = parsePipfileLock(path)
+		case "poetry.lock":
+			purls = parsePoetryLock(path)
+		case "Cargo.lock":
+			purls = parseCargoLock(path)
+		case "composer.lock":
+			purls = parseComposerLock(path)
+		case "Gemfile.lock":
+			purls = parseGemfileLock(path)
+		case "packages.lock.json":
+			purls = parseNugetLock(path)
+		case "gradle.lockfile":
+			purls = parseGradleLockfile(path)
+		case "build.gradle", "build.gradle.kts":
+			purls = parseGradleBuild(path)
+		default:
+			switch {
+			case isRequirementsFile(d.Name()):
+				purls = parseRequirements(path)
+			case strings.HasSuffix(d.Name(), ".csproj"):
+				purls = parseCsproj(path)
+			}
 		}
 		for _, purl := range purls {
 			seen[purl] = true
@@ -141,6 +169,11 @@ func parseGoMod(path string) []string {
 
 var requirementLine = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]*)(\[[^\]]*\])?\s*==\s*([A-Za-z0-9][A-Za-z0-9._+!-]*)`)
 
+// isRequirementsFile reconhece requirements.txt e as variantes comuns (requirements-dev.txt, requirements/base.txt).
+func isRequirementsFile(name string) bool {
+	return strings.HasPrefix(name, "requirements") && strings.HasSuffix(name, ".txt") || name == "base.txt" || name == "dev.txt" || name == "prod.txt"
+}
+
 func parseRequirements(path string) []string {
 	file, err := os.Open(path)
 	if err != nil {
@@ -155,7 +188,7 @@ func parseRequirements(path string) []string {
 			continue
 		}
 		if m := requirementLine.FindStringSubmatch(line); m != nil {
-			out = append(out, "pkg:pypi/"+strings.ToLower(m[1])+"@"+m[3])
+			out = append(out, pypiPurl(m[1], m[3]))
 		}
 	}
 	return out
