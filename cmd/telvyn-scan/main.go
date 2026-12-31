@@ -128,7 +128,7 @@ func runSAST(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return exitConfig
 	}
-	fmt.Fprintf(stdout, "Telvyn: %d novos, %d corrigidos, %d reabertos na branch %s\n", resp.New, resp.Fixed, resp.Reopened, ctx.Branch)
+	fmt.Fprintln(stdout, sastSummary(resp, ctx.Branch))
 	if scan.ExceedsGate(resp.NewBySeverity, failOn) {
 		fmt.Fprintf(stderr, "build barrado: há achado novo com severidade %s ou maior (%s)\n", failOn, countsText(resp.NewBySeverity))
 		return exitGate
